@@ -31,6 +31,9 @@ REGION_BASE = {
     "ap-northeast-2": "https://api-kr.newchatapi.com/",
     "us-east-1": client.BASE,
 }
+# 署名付きダウンロードURLを許可するホスト。従来のCloudFront（*.cloudfront.net）に加え、
+# 現在のメディア配信ホストを許可する。
+_DOWNLOAD_HOSTS = {"media.newchatapi.com"}
 _UNSAFE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
@@ -75,7 +78,8 @@ def download_media(media: dict, token: str) -> bytes:
     )
     url = result.get("downloadUrl")
     parsed = urllib.parse.urlsplit(url or "")
-    if parsed.scheme != "https" or not (parsed.hostname or "").endswith(".cloudfront.net"):
+    host = parsed.hostname or ""
+    if parsed.scheme != "https" or not (host.endswith(".cloudfront.net") or host in _DOWNLOAD_HOSTS):
         raise client.SetlogError("取得したダウンロード先の形式を確認できませんでした。")
     request = urllib.request.Request(url, method="GET")
     with urllib.request.build_opener(client._NoRedirect).open(request, timeout=180) as response:
