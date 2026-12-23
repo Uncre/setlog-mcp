@@ -25,3 +25,8 @@ source/
 validation/
 local-mcp-config.*
 .operation.lock
+
+.web-env/
+web-env/uv.exe
+web-env/uv.tmp
+web-env/uv.zip

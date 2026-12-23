@@ -353,3 +353,68 @@ def ffmpeg_available() -> bool:
 
 def _unused(*_args) -> None:
     time.sleep(0)
+
+
+def setup_step():
+    try:
+        client.app_key()
+    except client.SetlogError:
+        return "key"
+    state = client.STATE
+    if not (state / "session.bin").exists():
+        return "verify" if (state / "pending.bin").exists() else "email"
+    if (state / "identity.bin").exists():
+        return "ready"
+    if (state / "transfer.bin").exists() and client.load_private("transfer.bin").get("sessionId"):
+        return "check"
+    return "claim"
+
+
+def setup_action(action, value):
+    import os
+
+    step = setup_step()
+    allowed = {
+        "key": {"key"}, "email": {"email", "key"}, "verify": {"verify", "email", "key"},
+        "claim": {"claim", "key"}, "check": {"check", "claim", "key"}, "ready": set(),
+    }
+    if action not in allowed[step]:
+        raise BadRequest("設定状況が変わりました。再読み込みしてください。")
+    if not isinstance(value, str) or len(value) > 4096 or (action != "check" and not value.strip()):
+        raise BadRequest("入力内容を確認してください。")
+    value = value.strip()
+    try:
+        if action == "key":
+            if os.getenv("SETLOG_API_KEY"):
+                raise BadRequest("環境変数 SETLOG_API_KEY が優先されています。")
+            if not value.isascii() or not value.isprintable():
+                raise BadRequest("APIキーの文字を確認してください。")
+            client.save_private("config.bin", {"app_api_key": value})
+        elif action == "email":
+            client.start_email(value)
+        elif action == "verify":
+            client.verify_email(value)
+        elif action == "claim":
+            client.claim_transfer(value)
+        else:
+            result = client.check_transfer()
+            if not result["鍵の引き継ぎ完了"]:
+                if result["状態"] in ("expired", "cancelled", "canceled", "failed"):
+                    return {"step": "claim", "notice": "新しい8桁のコードを入力してください。"}
+                return {"step": "check", "notice": "承認待ちです。スマホで承認後、もう一度確認してください。"}
+    except client.SetlogError:
+        messages_by_step = {
+            "key": "設定を保存できません。Windowsのユーザー環境を確認してください。",
+            "email": "メールとAPIキーを確認し、再送の場合は少し待ってください。",
+            "verify": "登録済みメールに届いた最新のコードを確認してください。",
+            "claim": "8桁のコードを確認してください。申請済みなら画面を更新してください。",
+            "check": "承認を確認できません。通信とスマホ側の状態を確認してください。",
+        }
+        raise BadRequest(messages_by_step[action]) from None
+    finally:
+        _CACHE.clear()
+    return {"step": setup_step()}
+
+
+def setup(action, value):
+    return _locked(setup_action, action, value)

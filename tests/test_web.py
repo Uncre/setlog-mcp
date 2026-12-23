@@ -164,3 +164,43 @@ def test_cache_endpoints(client, monkeypatch):
     assert client.get("/api/cache").status_code == 200
     response = client.post("/api/cache/clear", headers={"x-setlog-token": web_app.TOKEN})
     assert response.json()["removed"] == 2
+
+
+def test_web_setup(client, monkeypatch):
+    c = web_app.client
+    assert "show('key')" in client.get("/").text
+    assert client.post("/api/setup/key", json={"value": "secret"}).status_code == 403
+
+    def post(action, value=""):
+        response = client.post("/api/setup/" + action, headers={"x-setlog-token": web_app.TOKEN},
+                               json={"value": value})
+        assert "secret" not in response.text
+        return response
+
+    def fake_api(method, path, *args, **kwargs):
+        if path.endswith("/start"):
+            return {}
+        if path.endswith("/verify") or path == "user/profile":
+            return {"user": {"userId": "test", "token": "secret"}}
+        if path.endswith("/claim"):
+            return {"sessionId": "abc"}
+        return {"state": "waiting"}
+
+    monkeypatch.setattr(c, "api", fake_api)
+    assert post("key", "secret").json()["step"] == "email"
+    assert post("claim", "12345678").status_code == 400
+    assert post("email", "test@example.org").json()["step"] == "verify"
+    assert "show('verify')" in client.get("/").text
+    assert post("verify", "012345").json()["step"] == "claim"
+    assert post("claim", "123").status_code == 400
+    assert post("claim", "12345678").json()["step"] == "check"
+    assert post("check").json()["step"] == "check"
+
+    def approved():
+        c.save_private("identity.bin", {"userId": "test"})
+        return {"鍵の引き継ぎ完了": True}
+
+    monkeypatch.setattr(c, "check_transfer", approved)
+    assert post("check").json()["step"] == "ready"
+    assert "/static/phone.js" in client.get("/").text
+    assert post("key", "other").status_code == 400

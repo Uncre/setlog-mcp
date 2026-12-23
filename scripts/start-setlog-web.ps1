@@ -1,7 +1,7 @@
 # setlog PC Web を起動して既定のブラウザで開く。
 # 使い方: 右クリック → PowerShellで実行、または  pwsh -File .\scripts\start-setlog-web.ps1
 param(
-    [int]$Port = 8765,
+    [int]$Port = 8989,
     [switch]$NoBrowser
 )
 

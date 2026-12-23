@@ -282,6 +282,28 @@ def verify_job(identifier: str) -> dict:
     return verified
 
 
+# setlogが発行する東京のCOSバケットに限定する。
+_COS_UPLOAD_HOST_SHA256 = "4f64e773237feaa3d7818dfd1e09b60cfa5dd936c9de27c275f144876270928d"
+
+
+def _allowed_upload_url(url: object) -> bool:
+    if not isinstance(url, str) or not url.isascii() or not url.isprintable():
+        return False
+    try:
+        parsed = urllib.parse.urlsplit(url)
+        host = parsed.hostname or ""
+        return (
+            parsed.scheme == "https"
+            and parsed.netloc.lower() in (host, host + ":443")
+            and (
+                host.endswith(".amazonaws.com")
+                or hashlib.sha256(host.encode("ascii")).hexdigest() == _COS_UPLOAD_HOST_SHA256
+            )
+        )
+    except ValueError:
+        return False
+
+
 def send(identifier: str) -> dict:
     job = load_job(identifier)
     session = client.load_private("session.bin")
@@ -316,8 +338,7 @@ def send(identifier: str) -> dict:
         if isinstance(result.get("body"), str):
             result = json.loads(result["body"])
         url = result.get("uploadUrl") or result.get("url")
-        parsed = urllib.parse.urlsplit(url or "")
-        if parsed.scheme != "https" or not (parsed.hostname or "").endswith(".amazonaws.com"):
+        if not _allowed_upload_url(url):
             raise client.SetlogError("取得したアップロード先の形式を確認できませんでした。")
         if not result.get("key") or not result.get("region"):
             raise client.SetlogError("アップロード先の保存キーまたは地域が不足しています。")

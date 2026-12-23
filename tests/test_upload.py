@@ -61,8 +61,12 @@ def test_sender_can_decrypt_own_video(prepared):
 
 
 @pytest.mark.parametrize("prepared", ["", "日本語のコメント\n2行目😀"], indirect=True)
-def test_upload_and_readback_without_leaking_authentication(prepared, monkeypatch):
+@pytest.mark.parametrize("cos", [True, False])
+def test_upload_and_readback_without_leaking_authentication(prepared, monkeypatch, cos):
     identifier, message, encrypted, room, user, private = prepared
+    monkeypatch.setattr(
+        upload, "_COS_UPLOAD_HOST_SHA256", hashlib.sha256(b"test.cos.ap-tokyo.example.org").hexdigest()
+    )
     calls = []
     put_requests = []
     monkeypatch.setattr(upload.time, "time", lambda: 1800000000)
@@ -74,6 +78,12 @@ def test_upload_and_readback_without_leaking_authentication(prepared, monkeypatc
         if path == "media/getUploadURL":
             assert body["encrypted"] is True
             assert body["contentType"] == "application/octet-stream"
+            if cos:
+                return {
+                    "uploadUrl": "https://test.cos.ap-tokyo.example.org/item?sig=test",
+                    "key": "stored-key",
+                    "region": "ap-tokyo",
+                }
             return {
                 "body": json.dumps(
                     {
@@ -198,3 +208,17 @@ def test_missing_or_changed_comment_is_not_marked_verified(prepared, monkeypatch
     with pytest.raises(client.SetlogError, match="コメント"):
         upload.verify_job(identifier)
     assert upload.load_job(identifier)["phase"] == "published"
+
+@pytest.mark.parametrize("url", [
+    "http://test.cos.ap-tokyo.example.org/item",
+    "https://other.cos.ap-tokyo.myqcloud.com/item",
+    "https://test.cos.ap-tokyo.example.org.example.org/item",
+    "https://user@test.cos.ap-tokyo.example.org/item",
+    "https://test.cos.ap-tokyo.example.org:444/item",
+    None,
+])
+def test_reject_untrusted_upload_url(url, monkeypatch):
+    monkeypatch.setattr(
+        upload, "_COS_UPLOAD_HOST_SHA256", hashlib.sha256(b"test.cos.ap-tokyo.example.org").hexdigest()
+    )
+    assert not upload._allowed_upload_url(url)

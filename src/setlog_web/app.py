@@ -87,9 +87,11 @@ class GuardMiddleware(BaseHTTPMiddleware):
 
 
 async def index(request: Request) -> Response:
-    html = (asset_dir() / "index.html").read_text(encoding="utf-8")
+    step = await asyncio.to_thread(service.setup_step)
+    page = "index.html" if step == "ready" else "setup.html"
+    html = (asset_dir() / page).read_text(encoding="utf-8")
     html = html.replace("__SETLOG_TOKEN__", TOKEN)
-    response = HTMLResponse(html)
+    response = HTMLResponse(html.replace("__STEP__", step), headers={"Cache-Control": "no-store"})
     response.set_cookie(COOKIE, TOKEN, httponly=True, samesite="strict", path="/")
     return response
 
@@ -117,6 +119,17 @@ def _need(body: dict, *names: str) -> list[str]:
             raise service.BadRequest(f"{name} が不足しています。")
         values.append(value.strip())
     return values
+
+
+async def api_setup(request: Request) -> Response:
+    try:
+        data = await _body(request)
+        result = await asyncio.to_thread(service.setup, request.path_params["action"], data.get("value", ""))
+        return _json(result)
+    except (service.BadRequest, service.Busy) as error:
+        return _fail(error)
+    except Exception:
+        return _json({"error": "処理に失敗しました。再読み込みして状態を確認してください。"}, 500)
 
 
 async def api_status(request: Request) -> Response:
@@ -376,6 +389,7 @@ app = Starlette(
     routes=[
         Route("/", index),
         Route("/api/health", api_health),
+        Route("/api/setup/{action}", api_setup, methods=["POST"]),
         Route("/api/status", api_status),
         Route("/api/options", api_options),
         Route("/api/collections", api_collections),

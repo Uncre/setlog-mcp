@@ -11,7 +11,7 @@ import webbrowser
 def main() -> int:
     parser = argparse.ArgumentParser(description="setlogをPCのブラウザから使うローカルWebアプリ")
     parser.add_argument("--host", default="127.0.0.1", help="待ち受けアドレス（既定はローカルのみ）")
-    parser.add_argument("--port", type=int, default=8765, help="待ち受けポート（既定8765）")
+    parser.add_argument("--port", type=int, default=8989, help="待ち受けポート（既定8989）")
     parser.add_argument("--open", action="store_true", help="起動後に既定のブラウザで開く")
     arguments = parser.parse_args()
 
